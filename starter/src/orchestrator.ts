@@ -2,15 +2,18 @@ import { query, type Options, type AgentDefinition, type SDKMessage } from '@ant
 import { ReviewReport, ReviewReportSchema } from './types/report-types';
 import {
   CodeQualityResult,
+  CodeQualityResultSchema,
   TestCoverageResult,
-  RefactoringSuggestion
+  TestCoverageResultSchema,
+  RefactoringSuggestion,
+  RefactoringSuggestionSchema
 } from './types/analysis-results';
 import {
   codeQualityAnalyzer,
   testCoverageAnalyzer,
   refactoringSuggester
 } from './agents';
-import { buildOrchestratorPrompt } from './prompts';
+import { buildOrchestratorPrompt, buildFileDelegationPrompt } from './prompts';
 import { mcpServersConfig } from './config/mcp.config';
 import { logger } from './utils/logger';
 import { withTimeout, withRetry } from './utils/error-handler';
@@ -117,6 +120,7 @@ export class CodeReviewOrchestrator {
 
     const options: Options = {
       model: this.model,
+      allowedTools: ['Task'],
       mcpServers: { github: this.mcpServerConfig.github } as any
     };
 
@@ -327,10 +331,11 @@ If you cannot fetch the files, return an empty array: []`,
       'refactoring': refactoringSuggester
     };
 
-    // Create options for the query
+    // Create options for the query with Task tool and agent delegation
     const options: Options = {
       model: this.model,
       agents,
+      allowedTools: ['Task'],
       mcpServers: this.mcpServerConfig as any
     };
 
@@ -341,7 +346,7 @@ If you cannot fetch the files, return an empty array: []`,
           withTimeout(
             async () => {
               const q = query({
-                prompt: `Analyze this code file:\n\n${content}`,
+                prompt: buildFileDelegationPrompt(file, content),
                 options
               });
 
@@ -357,10 +362,10 @@ If you cannot fetch the files, return an empty array: []`,
         2
       );
 
-      // Parse results from all three analysis agents
-      const parsedQuality = this.parseAgentOutput<CodeQualityResult>(result);
-      const parsedCoverage = this.parseAgentOutput<TestCoverageResult>(result);
-      const parsedRefactoring = this.parseAgentOutput<RefactoringSuggestion>(result);
+      // Parse results from all three analysis agents using their schemas
+      const parsedQuality = this.parseAgentOutput<CodeQualityResult>(result, CodeQualityResultSchema);
+      const parsedCoverage = this.parseAgentOutput<TestCoverageResult>(result, TestCoverageResultSchema);
+      const parsedRefactoring = this.parseAgentOutput<RefactoringSuggestion>(result, RefactoringSuggestionSchema);
 
       logger.debug('File analysis complete', {
         file,
@@ -418,13 +423,72 @@ If you cannot fetch the files, return an empty array: []`,
   }
 
   /**
-   * Parse agent output from SDK messages
+   * Parse and validate agent output from SDK messages using Zod schemas
    */
-  private parseAgentOutput<T>(output: unknown): T | null {
-    if (typeof output === 'object' && output !== null) {
-      return output as T;
+  private parseAgentOutput<T>(
+    output: unknown,
+    schema: any
+  ): T | null {
+    try {
+      // Extract text from the SDK message
+      let textContent: string | null = null;
+
+      if (typeof output === 'object' && output !== null) {
+        const responseObj = output as any;
+
+        // Try to extract text from result.content
+        if (responseObj.result?.content && Array.isArray(responseObj.result.content)) {
+          const textBlock = responseObj.result.content.find((c: any) => c.type === 'text');
+          if (textBlock?.text) {
+            textContent = textBlock.text;
+          }
+        }
+
+        // Try to extract text from content array
+        if (!textContent && responseObj.content && Array.isArray(responseObj.content)) {
+          const textBlock = responseObj.content.find((c: any) => c.type === 'text');
+          if (textBlock?.text) {
+            textContent = textBlock.text;
+          }
+        }
+
+        // Try to extract text from .text property
+        if (!textContent && typeof responseObj.text === 'string') {
+          textContent = responseObj.text;
+        }
+      }
+
+      // If we have text content, try to parse JSON from it
+      if (textContent) {
+        // Try to find JSON in the text
+        const jsonMatch = textContent.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+        if (jsonMatch) {
+          try {
+            const parsed = JSON.parse(jsonMatch[0]);
+            // Validate with the provided schema
+            const result = schema.safeParse(parsed);
+            if (result.success) {
+              return result.data as T;
+            } else {
+              logger.debug('Schema validation failed', {
+                errors: result.error.errors
+              });
+            }
+          } catch (parseError) {
+            logger.debug('JSON parse error', {
+              error: parseError instanceof Error ? parseError.message : String(parseError)
+            });
+          }
+        }
+      }
+
+      return null;
+    } catch (error) {
+      logger.debug('Error parsing agent output', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
     }
-    return null;
   }
 
   /**

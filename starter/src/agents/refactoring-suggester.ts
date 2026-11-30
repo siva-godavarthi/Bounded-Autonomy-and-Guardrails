@@ -8,5 +8,6 @@ import { REFACTORING_SUGGESTER_PROMPT } from '../prompts';
 export const refactoringSuggester: AgentDefinition = {
   description: 'Recommends refactoring opportunities including architectural improvements, extract functions, rename, modernization, and pattern improvements',
   prompt: REFACTORING_SUGGESTER_PROMPT,
-  model: 'sonnet'
+  model: 'inherit',
+  tools: ['Read', 'Grep', 'Glob', 'Skill']
 };

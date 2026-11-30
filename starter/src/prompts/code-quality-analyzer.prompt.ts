@@ -12,6 +12,8 @@ For the provided code file, analyze:
 5. Best Practice Violations: Error handling, logging, type safety
 6. Bug Risks: Potential runtime errors, edge cases not handled
 
+For JavaScript/TypeScript files, use the javascript-best-practices skill to reference established best practices for the language.
+
 For each issue found:
 - Identify the exact line number
 - Classify severity (critical/high/medium/low/info)

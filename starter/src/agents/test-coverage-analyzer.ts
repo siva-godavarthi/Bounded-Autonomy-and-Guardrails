@@ -8,5 +8,6 @@ import { TEST_COVERAGE_ANALYZER_PROMPT } from '../prompts';
 export const testCoverageAnalyzer: AgentDefinition = {
   description: 'Analyzes test coverage and identifies gaps in test cases for functions, branches, and edge cases',
   prompt: TEST_COVERAGE_ANALYZER_PROMPT,
-  model: 'sonnet'
+  model: 'inherit',
+  tools: ['Read', 'Grep', 'Glob', 'Skill']
 };
