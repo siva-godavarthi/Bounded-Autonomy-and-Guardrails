@@ -120,7 +120,12 @@ export class CodeReviewOrchestrator {
 
     const options: Options = {
       model: this.model,
-      allowedTools: ['Task'],
+      allowedTools: [
+        'Task',
+        'mcp__github__get_pull_request',
+        'mcp__github__get_pull_request_files',
+        'mcp__github__get_file_contents'
+      ],
       mcpServers: { github: this.mcpServerConfig.github } as any
     };
 
@@ -223,8 +228,15 @@ If you cannot fetch the files, return an empty array: []`,
       if (typeof response === 'object' && response !== null) {
         const responseObj = response as any;
 
-        // Check if it has a result property (from Claude Agent SDK)
-        if (responseObj.result) {
+        // Check if result is a direct string (new SDK format: { type: 'result', result: '<string>' })
+        if (typeof responseObj.result === 'string') {
+          textToParse = responseObj.result;
+          if (textToParse) {
+            logger.debug('Found result as direct string', { textLength: textToParse.length });
+          }
+        }
+        // Check if it has a result property with content array (old format)
+        else if (responseObj.result) {
           const resultContent = responseObj.result.content;
           if (resultContent && Array.isArray(resultContent)) {
             // Look for text content in the result
@@ -335,7 +347,13 @@ If you cannot fetch the files, return an empty array: []`,
     const options: Options = {
       model: this.model,
       agents,
-      allowedTools: ['Task'],
+      allowedTools: [
+        'Task',
+        'mcp__github__get_pull_request',
+        'mcp__github__get_pull_request_files',
+        'mcp__github__get_file_contents',
+        'mcp__eslint__lint-files'
+      ],
       mcpServers: this.mcpServerConfig as any
     };
 
@@ -436,8 +454,12 @@ If you cannot fetch the files, return an empty array: []`,
       if (typeof output === 'object' && output !== null) {
         const responseObj = output as any;
 
+        // Check if result is a direct string (new SDK format: { type: 'result', result: '<string>' })
+        if (typeof responseObj.result === 'string') {
+          textContent = responseObj.result;
+        }
         // Try to extract text from result.content
-        if (responseObj.result?.content && Array.isArray(responseObj.result.content)) {
+        else if (responseObj.result?.content && Array.isArray(responseObj.result.content)) {
           const textBlock = responseObj.result.content.find((c: any) => c.type === 'text');
           if (textBlock?.text) {
             textContent = textBlock.text;
